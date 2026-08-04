@@ -740,7 +740,7 @@ Rules:
 6. `providers/all` imports every built-in provider factory and all catalogs. It is the explicit heavy entrypoint.
 7. Provider modules are side-effect-free; importing a provider does not register anything globally.
 8. `package.json` lists only effectful compat/image registration files in `sideEffects`; root and provider modules stay tree-shakeable.
-9. With code splitting, provider SDKs stay in lazy chunks. Without code splitting, bundlers fold statically reachable lazy API implementations into the single bundle; `providers/all` then pulls all statically visible SDKs. Bedrock is the exception because its AWS SDK implementation is behind a bundler-opaque Node-only import and needs `setBedrockProviderModule()` for standalone single-file bundles.
+9. With code splitting, provider SDKs stay in lazy chunks. Without code splitting, bundlers fold statically reachable lazy API implementations into the single bundle; `providers/all` then pulls all statically visible SDKs. Bedrock and Anthropic Vertex are exceptions because their Node-only SDK implementations are behind bundler-opaque imports and need `setBedrockProviderModule()` or `setAnthropicVertexProviderModule()` for standalone single-file bundles.
 
 Exports map sketch:
 

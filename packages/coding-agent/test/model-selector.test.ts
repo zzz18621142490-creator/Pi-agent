@@ -21,6 +21,27 @@ describe("model selector", () => {
 		harness = undefined;
 	});
 
+	it("delegates model selection to the callback", async () => {
+		harness = await createHarness();
+		vi.spyOn(harness.session.modelRuntime, "refresh").mockResolvedValue({
+			aborted: false,
+			errors: new Map(),
+		});
+		const onSelect = vi.fn();
+		const selector = new ModelSelectorComponent(
+			createFakeTui(),
+			harness.getModel(),
+			harness.session.modelRuntime,
+			[],
+			onSelect,
+			() => {},
+		);
+
+		selector.handleInput("\r");
+
+		expect(onSelect).toHaveBeenCalledWith(harness.getModel());
+	});
+
 	it("lists every catalog that failed to refresh", async () => {
 		harness = await createHarness();
 		vi.spyOn(harness.session.modelRuntime, "refresh").mockResolvedValue({
@@ -34,7 +55,6 @@ describe("model selector", () => {
 		const selector = new ModelSelectorComponent(
 			createFakeTui(),
 			harness.getModel(),
-			harness.settingsManager,
 			harness.session.modelRuntime,
 			[],
 			() => {},

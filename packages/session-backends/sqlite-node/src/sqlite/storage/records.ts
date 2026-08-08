@@ -1,4 +1,3 @@
-import { SessionError } from "@earendil-works/pi-agent-core";
 import { joinSqlFragments, sql } from "../sql.ts";
 import type { SqliteDatabase } from "../types.ts";
 
@@ -68,28 +67,4 @@ export function readRecordRows(
 		FROM records
 		WHERE ${joinSqlFragments(predicates, " AND ")}
 		ORDER BY seq ${direction}${limit}`.all<RecordRow>(db);
-}
-
-export function readOpenOperationRows(
-	db: SqliteDatabase,
-	sessionId: string,
-	lane: string,
-	_options: { limit?: number } = {},
-): RecordRow[] {
-	const laneRow = sql`SELECT open_operation_id FROM lanes WHERE session_id = ${sessionId} AND lane = ${lane}`.get<{
-		open_operation_id: string | null;
-	}>(db);
-	if (!laneRow?.open_operation_id) return [];
-
-	const record = sql`SELECT session_id, seq, id, lane, run_id, type, op_kind, timestamp, payload
-		FROM records
-		WHERE session_id = ${sessionId}
-			AND id = ${laneRow.open_operation_id}`.get<RecordRow>(db);
-	if (!record) {
-		throw new SessionError("storage", `Lane ${lane} points at missing open operation ${laneRow.open_operation_id}`);
-	}
-	if (record.lane !== lane || record.type !== "operation_started") {
-		throw new SessionError("storage", `Lane ${lane} points at invalid open operation ${laneRow.open_operation_id}`);
-	}
-	return [record];
 }

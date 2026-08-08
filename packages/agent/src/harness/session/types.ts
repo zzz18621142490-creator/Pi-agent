@@ -220,13 +220,27 @@ export interface EntryCursor {
 	afterSeq: number;
 }
 
-export interface EntryQuery {
-	type?: Entry["type"];
-	customType?: string; // for type "custom"
+interface EntryQueryBase {
 	order?: EntryOrder; // default newestFirst
 	limit?: number;
 	cursor?: EntryCursor;
 }
+
+export type EntryQuery = EntryQueryBase &
+	(
+		| {
+				type?: never;
+				customType?: never;
+		  }
+		| {
+				type: Exclude<Entry["type"], "custom">;
+				customType?: never;
+		  }
+		| {
+				type: "custom";
+				customType?: string;
+		  }
+	);
 
 /** Bounds of a branch scan. Default: the whole path, leaf to root. */
 export interface BranchBounds {
@@ -273,6 +287,7 @@ export interface SessionStats {
 export interface LanePointer {
 	lane: string;
 	leafId: string | null;
+	openOperationId: string | null;
 }
 
 export type LogItem =
@@ -291,7 +306,7 @@ export interface SessionStorage<TMetadata extends SessionMetadata = SessionMetad
 	getMetadata(): Promise<TMetadata>;
 
 	// Lanes
-	getLanes(): Promise<{ lane: string; leafId: string | null }[]>;
+	getLanes(): Promise<LanePointer[]>;
 	createLane(lane: string, at: string | null): Promise<void>;
 	moveLane(lane: string, to: string | null): Promise<void>;
 
@@ -308,13 +323,6 @@ export interface SessionStorage<TMetadata extends SessionMetadata = SessionMetad
 		query: RecordQuery & { type: K },
 	): Promise<Extract<LaneRecord, { type: K }>[]>;
 	findRecords(query?: RecordQuery): Promise<LaneRecord[]>;
-	/**
-	 * Returns unfinished operation starts newest first. Recovery uses `limit: 2`:
-	 * zero results mean the lane is idle, one means it is suspended, and two
-	 * mean at least two operations are open, which is corruption. Further
-	 * results provide no additional recovery state.
-	 */
-	findOpenOperations(lane: string, options?: { limit?: number }): Promise<OperationStartedRecord[]>;
 	getLog(options?: { afterSeq?: number; limit?: number }): Promise<LogItem[]>;
 
 	// Global facts

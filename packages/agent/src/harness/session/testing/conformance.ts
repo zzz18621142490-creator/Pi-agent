@@ -135,8 +135,8 @@ export function createSessionBackendConformance(
 					],
 				);
 				deepStrictEqual(await session.getLanes(), [
-					{ lane: "main", leafId: "child" },
-					{ lane: "thread", leafId: "child" },
+					{ lane: "main", leafId: "child", openOperationId: null },
+					{ lane: "thread", leafId: "child", openOperationId: "run" },
 				]);
 			},
 		),
@@ -160,9 +160,9 @@ export function createSessionBackendConformance(
 				});
 
 				strictEqual(finished.seq, 2);
-				deepStrictEqual(await session.getLanes(), [{ lane: "main", leafId: "root" }]);
+				deepStrictEqual(await session.getLanes(), [{ lane: "main", leafId: "root", openOperationId: null }]);
 				await session.moveLane("main", null);
-				deepStrictEqual(await session.getLanes(), [{ lane: "main", leafId: null }]);
+				deepStrictEqual(await session.getLanes(), [{ lane: "main", leafId: null, openOperationId: null }]);
 				deepStrictEqual(await session.getLog(), [
 					{ kind: "entry", seq: 1, entry: root },
 					{ kind: "record", seq: 2, record: finished },
@@ -216,8 +216,8 @@ export function createSessionBackendConformance(
 			);
 
 			deepStrictEqual(await session.getLanes(), [
-				{ lane: "main", leafId: "main-child" },
-				{ lane: "thread", leafId: "thread-child" },
+				{ lane: "main", leafId: "main-child", openOperationId: null },
+				{ lane: "thread", leafId: "thread-child", openOperationId: null },
 			]);
 			deepStrictEqual(await entryIds(session.findEntriesOnBranch({ start: "main-child", order: "oldestFirst" })), [
 				"root",
@@ -242,8 +242,6 @@ export function createSessionBackendConformance(
 			await rejectsWithCode(session.findRecords({ limit: 0 }), "invalid_query");
 			await rejectsWithCode(session.findRecords({ operationKind: "run" }), "invalid_query");
 			await rejectsWithCode(session.findRecords({ type: "step_attempt", operationKind: "run" }), "invalid_query");
-			await rejectsWithCode(session.findOpenOperations("main", { limit: 0 }), "invalid_query");
-			await rejectsWithCode(session.findOpenOperations("main", { limit: -1 }), "invalid_query");
 			await rejectsWithCode(session.getLog({ afterSeq: -1 }), "invalid_query");
 		}),
 
@@ -279,9 +277,14 @@ export function createSessionBackendConformance(
 					await entryIds(session.findEntries({ order: "oldestFirst", cursor: { afterSeq: 2 }, limit: 2 })),
 					["compact", "new-note"],
 				);
-				deepStrictEqual(await entryIds(session.findEntries({ customType: "note" })), ["new-note", "old-note"]);
+				deepStrictEqual(await entryIds(session.findEntries({ type: "custom", customType: "note" })), [
+					"new-note",
+					"old-note",
+				]);
 				deepStrictEqual(
-					await entryIds(session.findEntriesOnBranch({ start: "tail", customType: "note", limit: 1 })),
+					await entryIds(
+						session.findEntriesOnBranch({ start: "tail", type: "custom", customType: "note", limit: 1 }),
+					),
 					["new-note"],
 				);
 				deepStrictEqual(
@@ -480,17 +483,23 @@ export function createSessionBackendConformance(
 			);
 		}),
 
-		createCase(factory, "records and log", "tracks and enforces one open operation per lane", async (repository) => {
+		createCase(factory, "records and log", "enforces one open operation per lane", async (repository) => {
 			const session = await repository.create({ id: "session" });
-			deepStrictEqual(await session.findOpenOperations("main", { limit: 2 }), []);
-
 			const first = await session.appendRecord(operationStarted("first", { lane: "main", kind: "run" }));
-			deepStrictEqual(await session.findOpenOperations("main", { limit: 2 }), [first]);
+			deepStrictEqual(await session.getLanes(), [{ lane: "main", leafId: null, openOperationId: first.id }]);
+			deepStrictEqual(
+				await session.findRecords({
+					lane: "main",
+					type: "operation_started",
+					runId: first.id,
+					limit: 1,
+				}),
+				[first],
+			);
 			await rejectsWithCode(
 				session.appendRecord(operationStarted("second", { lane: "main", kind: "run" })),
 				"storage",
 			);
-			deepStrictEqual(await session.findOpenOperations("main", { limit: 2 }), [first]);
 
 			await session.appendRecord({
 				type: "operation_finished",
@@ -499,7 +508,9 @@ export function createSessionBackendConformance(
 				runId: first.id,
 				outcome: "completed",
 			});
-			deepStrictEqual(await session.findOpenOperations("main", { limit: 2 }), []);
+			deepStrictEqual(await session.getLanes(), [{ lane: "main", leafId: null, openOperationId: null }]);
+			const second = await session.appendRecord(operationStarted("second", { lane: "main", kind: "run" }));
+			deepStrictEqual(await session.getLanes(), [{ lane: "main", leafId: null, openOperationId: second.id }]);
 		}),
 
 		createCase(
@@ -515,38 +526,25 @@ export function createSessionBackendConformance(
 					runId: "run",
 					outcome: "completed",
 				});
-				const started = await session.appendRecord(operationStarted("run", { lane: "main", kind: "run" }));
-				deepStrictEqual(await session.findOpenOperations("main", { limit: 2 }), [started]);
+				await session.appendRecord(operationStarted("run", { lane: "main", kind: "run" }));
+				await rejectsWithCode(
+					session.appendRecord(operationStarted("second", { lane: "main", kind: "run" })),
+					"storage",
+				);
 			},
 		),
 
-		createCase(factory, "records and log", "scopes open operations by lane and limit", async (repository) => {
+		createCase(factory, "records and log", "scopes open-operation enforcement by lane", async (repository) => {
 			const session = await repository.create({ id: "session" });
 			await session.createLane("thread", null);
-			const mainRun = await session.appendRecord(operationStarted("main-run", { lane: "main", kind: "run" }));
-			const threadNavigation = await session.appendRecord(
-				operationStarted("thread-navigation", { lane: "thread", kind: "navigation" }),
+			await session.appendRecord(operationStarted("main-run", { lane: "main", kind: "run" }));
+			await session.appendRecord(operationStarted("thread-navigation", { lane: "thread", kind: "navigation" }));
+
+			await rejectsWithCode(
+				session.appendRecord(operationStarted("main-second", { lane: "main", kind: "run" })),
+				"storage",
 			);
-
-			deepStrictEqual(await session.findOpenOperations("main"), [mainRun]);
-			deepStrictEqual(await session.findOpenOperations("main", { limit: 1 }), [mainRun]);
-			deepStrictEqual(await session.findOpenOperations("thread", { limit: 2 }), [threadNavigation]);
 		}),
-
-		createCase(
-			factory,
-			"validation and immutability",
-			"returns immutable open-operation records",
-			async (repository) => {
-				const session = await repository.create({ id: "session" });
-				const committed = await session.appendRecord(operationStarted("run", { lane: "main", kind: "run" }));
-				const [read] = await session.findOpenOperations("main");
-				if (read?.intent.kind !== "run") throw new Error("Expected an open run operation");
-				read.intent.originalPrompt.push(createUserMessage("mutated"));
-
-				deepStrictEqual(await session.findOpenOperations("main"), [committed]);
-			},
-		),
 
 		createCase(
 			factory,
@@ -645,15 +643,38 @@ export function createSessionBackendConformance(
 			const metadata = await session.getMetadata();
 			const data = { nested: { value: 1 } };
 			await session.appendEntry<CustomEntry>({ type: "custom", id: "custom", customType: "note", data }, "main");
+			const committedRecord = await session.appendRecord({
+				type: "operation_started",
+				id: "run",
+				lane: "main",
+				sourceLeafId: "custom",
+				intent: { kind: "run", originalPrompt: [createUserMessage("original")], initialMessages: [] },
+			});
+			const expectedRecord = structuredClone(committedRecord);
+
 			data.nested.value = 50;
 			const read = await session.getEntry("custom");
 			if (read?.type !== "custom") throw new Error("Expected custom entry");
 			(read.data as { nested: { value: number } }).nested.value = 99;
+			const [recordRead] = await session.findRecords({ type: "operation_started" });
+			if (recordRead?.intent.kind !== "run") throw new Error("Expected operation-start record");
+			deepStrictEqual(recordRead, expectedRecord);
+			recordRead.intent.originalPrompt.push(createUserMessage("mutated record read"));
 			const readMetadata = await session.getMetadata();
 			readMetadata.id = "changed";
 			const log = await session.getLog();
 			if (log[0]?.kind !== "entry" || log[0].entry.type !== "custom") throw new Error("Expected entry log");
 			(log[0].entry.data as { nested: { value: number } }).nested.value = 100;
+			const recordLog = log.find((item) => item.kind === "record");
+			if (
+				recordLog?.kind !== "record" ||
+				recordLog.record.type !== "operation_started" ||
+				recordLog.record.intent.kind !== "run"
+			) {
+				throw new Error("Expected operation-start record in log");
+			}
+			deepStrictEqual(recordLog.record, expectedRecord);
+			recordLog.record.intent.originalPrompt.push(createUserMessage("mutated record log"));
 
 			deepStrictEqual(await session.getMetadata(), metadata);
 			deepStrictEqual(await session.getEntry("custom"), {
@@ -665,6 +686,7 @@ export function createSessionBackendConformance(
 				seq: 1,
 				timestamp: read.timestamp,
 			});
+			deepStrictEqual(await session.findRecords({ type: "operation_started" }), [expectedRecord]);
 		}),
 
 		createCase(factory, "entries and lanes", "validates lane lifecycle and targets", async (repository) => {
@@ -903,7 +925,7 @@ export function createSessionBackendConformance(
 				});
 
 				deepStrictEqual(await entryIds(fork.findEntries({ order: "oldestFirst" })), [root, shared, mainChild]);
-				deepStrictEqual(await fork.getLanes(), [{ lane: "main", leafId: mainChild }]);
+				deepStrictEqual(await fork.getLanes(), [{ lane: "main", leafId: mainChild, openOperationId: null }]);
 				strictEqual(await fork.getName(), "Source");
 				strictEqual(await fork.getLabel(shared), "copied");
 				strictEqual(await fork.getLabel(threadChild), undefined);
@@ -936,8 +958,8 @@ export function createSessionBackendConformance(
 			const fork = await repository.fork(await source.getMetadata(), { scope: "tree", id: "tree-fork" });
 			deepStrictEqual(await entryIds(fork.findEntries({ order: "oldestFirst" })), [root, mainChild, threadChild]);
 			deepStrictEqual(await fork.getLanes(), [
-				{ lane: "main", leafId: mainChild },
-				{ lane: "thread", leafId: threadChild },
+				{ lane: "main", leafId: mainChild, openOperationId: null },
+				{ lane: "thread", leafId: threadChild, openOperationId: null },
 			]);
 			strictEqual(await fork.getLabel(threadChild), "thread-tip");
 			strictEqual((await fork.getStats()).messageCount, 3);

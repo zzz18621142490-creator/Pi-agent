@@ -7,6 +7,7 @@
 - Added fullscreen transcript search with `Ctrl+Shift+F`, incremental match highlighting, configurable search match theme colors, and next/previous navigation with `Enter`/`Ctrl+G` and `Shift+Enter`/`Ctrl+Shift+G`.
 - Added experimental strict JSON-schema constrained sampling for the default `read`, `bash`, `edit`, and `write` tools under `PI_EXPERIMENTAL=1`.
 - Added a fullscreen exit output setting to choose between printing the final transcript and only a session resume hint.
+- Added Amazon Bedrock Mantle as a selectable built-in provider (`amazon-bedrock-mantle-openai-responses`) with GPT-5.4, GPT-5.5, and GPT-5.6 Sol, Terra, and Luna models, including `max` thinking level support for GPT-5.6, region-aware endpoint routing with model-specific fallbacks, reusing Amazon Bedrock AWS credentials. See [Providers](docs/providers.md) ([#6216](https://github.com/earendil-works/pi/pull/6216) by [@unexge](https://github.com/unexge)).
 
 ### Changed
 

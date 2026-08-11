@@ -247,6 +247,25 @@ export AWS_BEDROCK_SKIP_AUTH=1
 export AWS_BEDROCK_FORCE_HTTP1=1
 ```
 
+### Amazon Bedrock Mantle
+
+Amazon Bedrock Mantle exposes select models through an OpenAI-compatible Responses API. It reuses the same AWS credentials as Amazon Bedrock; requests are signed with AWS SigV4 using your credentials automatically (or pass a long-lived `AWS_BEARER_TOKEN_BEDROCK` bearer token).
+
+```bash
+# Any Amazon Bedrock credential source works (profile, IAM keys, bearer token,
+# ECS task roles, IRSA).
+export AWS_PROFILE=your-profile
+
+# Optional. AWS_DEFAULT_REGION is also supported.
+export AWS_REGION=us-west-2
+```
+
+Built-in models use the requested region when available there. If the selected model is unavailable in that region, pi falls back to a supported region. A region is not required.
+
+```bash
+pi --provider amazon-bedrock-mantle-openai-responses --model openai.gpt-5.5
+```
+
 ### Cloudflare AI Gateway
 
 `CLOUDFLARE_API_KEY` can be set via `/login`. The account ID and gateway slug can be set as environment variables or in the API key credential's `env` object in `auth.json`.

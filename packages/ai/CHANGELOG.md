@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+### Added
+
+- Added Amazon Bedrock Mantle as a built-in OpenAI Responses-compatible provider (`amazon-bedrock-mantle-openai-responses`) with GPT-5.4, GPT-5.5, and GPT-5.6 Sol, Terra, and Luna models, including `max` thinking level support for GPT-5.6, region-aware endpoint routing with model-specific fallbacks, and authentication through the official `openai` SDK's Bedrock provider (`openai/providers/bedrock/aws`) using AWS SigV4 request signing or a Bedrock bearer token ([#6216](https://github.com/earendil-works/pi/pull/6216) by [@unexge](https://github.com/unexge)).
+
 ### Changed
 
 - Automatically converted supported strict tool schemas to provider-compatible closed objects with required nullable optional fields while preserving original tool definitions, and treated `null` values for optional non-nullable tool arguments as omitted.
